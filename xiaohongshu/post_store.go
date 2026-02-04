@@ -1,15 +1,15 @@
-package main
+package xiaohongshu
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/sirupsen/logrus"
-	"github.com/xpzouying/xiaohongshu-mcp/xiaohongshu"
 )
 
 // ============ 热度追踪数据存储模块 ============
@@ -139,7 +139,7 @@ func (s *PostStore) GetPostHistory(userID, noteID string) ([]PostStats, error) {
 }
 
 // GetAnalytics 计算用户帖子分析
-func (s *PostStore) GetAnalytics(userID string, feeds []xiaohongshu.Feed) (*PostAnalytics, error) {
+func (s *PostStore) GetAnalytics(userID string, feeds []Feed) (*PostAnalytics, error) {
 	// 获取历史数据
 	history, err := s.GetUserPosts(userID)
 	if err != nil {
@@ -175,10 +175,10 @@ func (s *PostStore) GetAnalytics(userID string, feeds []xiaohongshu.Feed) (*Post
 		current := PostStats{
 			NoteID:       noteID,
 			RecordedAt:   time.Now(),
-			LikedCount:   parseCount(interact.LikedCount),
-			CollectCount: parseCount(interact.CollectedCount),
-			CommentCount: parseCount(interact.CommentCount),
-			ShareCount:   parseCount(interact.SharedCount),
+			LikedCount:   ParseCount(interact.LikedCount),
+			CollectCount: ParseCount(interact.CollectedCount),
+			CommentCount: ParseCount(interact.CommentCount),
+			ShareCount:   ParseCount(interact.SharedCount),
 		}
 
 		// 保存到历史记录
@@ -264,17 +264,26 @@ func (s *PostStore) GetAllAnalytics(userID string) ([]PostAnalytics, error) {
 	return analytics, nil
 }
 
-// parseCount 解析互动数量字符串
-func parseCount(s string) int {
+// ParseCount 解析互动数量字符串（导出供外部使用）
+func ParseCount(s string) int {
 	if s == "" {
 		return 0
 	}
-	var result int
-	for _, c := range s {
-		if c >= '0' && c <= '9' {
-			result = result*10 + int(c-'0')
+	// 处理中文数字格式，如 "5万"、"1.2万"
+	if strings.HasSuffix(s, "万") || strings.HasSuffix(s, "w") {
+		num, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSuffix(s, "万"), "w"), 64)
+		if err == nil {
+			return int(num * 10000)
 		}
 	}
+	if strings.HasSuffix(s, "千") || strings.HasSuffix(s, "k") {
+		num, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSuffix(s, "千"), "k"), 64)
+		if err == nil {
+			return int(num * 1000)
+		}
+	}
+	// 处理纯数字
+	result, _ := strconv.Atoi(s)
 	return result
 }
 

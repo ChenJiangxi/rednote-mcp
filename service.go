@@ -22,13 +22,13 @@ import (
 
 // XiaohongshuService 小红书业务服务
 type XiaohongshuService struct {
-	postStore *PostStore // 热度追踪存储
+	postStore *xiaohongshu.PostStore // 热度追踪存储
 }
 
 // NewXiaohongshuService 创建小红书服务实例
 func NewXiaohongshuService() *XiaohongshuService {
 	return &XiaohongshuService{
-		postStore: NewPostStore("data"),
+		postStore: xiaohongshu.NewPostStore("data"),
 	}
 }
 
@@ -620,9 +620,9 @@ func (s *XiaohongshuService) GetMyPosts(ctx context.Context) (*MyPostsResponse, 
 
 	for _, feed := range feeds {
 		interact := feed.NoteCard.InteractInfo
-		totalLikes += parseCount(interact.LikedCount)
-		totalCollects += parseCount(interact.CollectedCount)
-		totalComments += parseCount(interact.CommentCount)
+		totalLikes += xiaohongshu.ParseCount(interact.LikedCount)
+		totalCollects += xiaohongshu.ParseCount(interact.CollectedCount)
+		totalComments += xiaohongshu.ParseCount(interact.CommentCount)
 	}
 
 	return &MyPostsResponse{
@@ -659,13 +659,13 @@ func (s *XiaohongshuService) TrackPost(ctx context.Context, noteID, xsecToken st
 	}
 
 	// 构建统计快照
-	stats := PostStats{
+	stats := xiaohongshu.PostStats{
 		NoteID:       noteID,
 		RecordedAt:   time.Now(),
-		LikedCount:   parseCount(detail.InteractInfo.LikedCount),
-		CollectCount: parseCount(detail.InteractInfo.CollectedCount),
-		CommentCount: parseCount(detail.InteractInfo.CommentCount),
-		ShareCount:   parseCount(detail.InteractInfo.SharedCount),
+		LikedCount:   xiaohongshu.ParseCount(detail.InteractInfo.LikedCount),
+		CollectCount: xiaohongshu.ParseCount(detail.InteractInfo.CollectedCount),
+		CommentCount: xiaohongshu.ParseCount(detail.InteractInfo.CommentCount),
+		ShareCount:   xiaohongshu.ParseCount(detail.InteractInfo.SharedCount),
 	}
 
 	// 保存到存储
@@ -688,7 +688,7 @@ func (s *XiaohongshuService) TrackPost(ctx context.Context, noteID, xsecToken st
 type TrackPostResponse struct {
 	NoteID     string    `json:"note_id"`
 	Title      string    `json:"title"`
-	Stats      PostStats `json:"stats"`
+	Stats      xiaohongshu.PostStats `json:"stats"`
 	RecordedAt string    `json:"recorded_at"`
 }
 
@@ -721,7 +721,7 @@ func (s *XiaohongshuService) GetPostAnalytics(ctx context.Context) (*PostAnalyti
 type PostAnalyticsResponse struct {
 	Feeds         []xiaohongshu.Feed   `json:"feeds"`
 	Count         int                  `json:"count"`
-	StatsSummary  StatsSummary         `json:"stats_summary"`
+	StatsSummary  xiaohongshu.StatsSummary `json:"stats_summary"`
 	TrendAnalysis string               `json:"trend_analysis"`
 }
 
@@ -744,7 +744,7 @@ func (s *XiaohongshuService) GetPostHistory(ctx context.Context, noteID string) 
 // PostHistoryResponse 帖子历史记录响应
 type PostHistoryResponse struct {
 	NoteID  string      `json:"note_id"`
-	History []PostStats `json:"history"`
+	History []xiaohongshu.PostStats `json:"history"`
 	Count   int         `json:"count"`
 }
 
