@@ -53,10 +53,26 @@ func (c *localCookie) DeleteCookies() error {
 }
 
 // GetCookiesFilePath 获取 cookies 文件路径。
-// 为了向后兼容，如果旧路径 /tmp/cookies.json 存在，则继续使用；
-// 否则使用当前目录下的 cookies.json
-func GetCookiesFilePath() string {
-	// 旧路径：/tmp/cookies.json
+// 支持多用户模式：通过 user_id 参数隔离存储
+// 环境变量 COOKIES_DIR 可以指定 cookies 目录
+func GetCookiesFilePath(userID ...string) string {
+	cookiesDir := os.Getenv("COOKIES_DIR")
+	if cookiesDir == "" {
+		cookiesDir = "cookies" // 默认使用当前目录下的 cookies 文件夹
+	}
+
+	// 确保目录存在
+	if err := os.MkdirAll(cookiesDir, 0755); err != nil {
+		// 如果创建失败，使用旧路径
+		cookiesDir = os.TempDir()
+	}
+
+	if len(userID) > 0 && userID[0] != "" {
+		// 多用户模式：cookies/{user_id}.json
+		return filepath.Join(cookiesDir, userID[0]+".json")
+	}
+
+	// 单用户/默认模式：cookies.json
 	tmpDir := os.TempDir()
 	oldPath := filepath.Join(tmpDir, "cookies.json")
 
@@ -66,11 +82,44 @@ func GetCookiesFilePath() string {
 		return oldPath
 	}
 
-	path := os.Getenv("COOKIES_PATH") // 判断环境变量
-	if path == "" {
-		path = "cookies.json" // fallback，本地调试时用当前目录
+	// 使用新路径
+	return filepath.Join(cookiesDir, "default.json")
+}
+
+// GetUserIDFromCookies 从 cookies 文件中提取用户标识
+// 返回用户ID和错误
+func GetUserIDFromCookies(cookiesData []byte) (string, error) {
+	// 小红书 cookies 中通常包含 webid 或 userId
+	// 这里简化处理，如果无法解析，返回空字符串
+	return "", nil
+}
+
+// ListUsers 列出所有已登录的用户
+func ListUsers() ([]string, error) {
+	cookiesDir := os.Getenv("COOKIES_DIR")
+	if cookiesDir == "" {
+		cookiesDir = "cookies"
 	}
 
-	// 文件不存在，使用新路径（当前目录）
-	return path
+	entries, err := os.ReadDir(cookiesDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []string{}, nil
+		}
+		return nil, err
+	}
+
+	var users []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if len(name) > 5 && name[len(name)-5:] == ".json" {
+			userID := name[:len(name)-5]
+			users = append(users, userID)
+		}
+	}
+
+	return users, nil
 }

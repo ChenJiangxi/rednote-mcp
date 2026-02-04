@@ -704,3 +704,261 @@ func (s *AppServer) handleReplyComment(ctx context.Context, args map[string]inte
 		}},
 	}
 }
+
+// ============ P0 新增：帖子统计与热度追踪 ============
+
+// handleGetMyPosts 获取当前登录用户的所有帖子
+func (s *AppServer) handleGetMyPosts(ctx context.Context) *MCPToolResult {
+	logrus.Info("MCP: 获取我的帖子列表")
+
+	result, err := s.xiaohongshuService.GetMyPosts(ctx)
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: "获取帖子列表失败: " + err.Error(),
+			}},
+			IsError: true,
+		}
+	}
+
+	// 格式化输出
+	jsonData, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: fmt.Sprintf("获取帖子列表成功，但序列化失败: %v", err),
+			}},
+			IsError: true,
+		}
+	}
+
+	// 生成简要摘要
+	summary := fmt.Sprintf("📊 帖子统计\n"+"━━━━━━━━━━━━\n"+
+		"总帖子数: %d\n"+
+		"总获赞: %d\n"+
+		"总收藏: %d\n"+
+		"总评论: %d\n\n完整数据：\n",
+		result.Count, result.TotalLikes, result.TotalCollects, result.TotalComments)
+
+	return &MCPToolResult{
+		Content: []MCPContent{{
+			Type: "text",
+			Text: summary + string(jsonData),
+		}},
+	}
+}
+
+// handleTrackPost 追踪单个帖子的热度
+func (s *AppServer) handleTrackPost(ctx context.Context, args map[string]any) *MCPToolResult {
+	logrus.Info("MCP: 追踪帖子热度")
+
+	// 解析参数
+	noteID, ok := args["note_id"].(string)
+	if !ok || noteID == "" {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: "追踪帖子失败: 缺少 note_id 参数",
+			}},
+			IsError: true,
+		}
+	}
+
+	xsecToken, _ := args["xsec_token"].(string)
+
+	result, err := s.xiaohongshuService.TrackPost(ctx, noteID, xsecToken)
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: "追踪帖子失败: " + err.Error(),
+			}},
+			IsError: true,
+		}
+	}
+
+	// 格式化输出
+	jsonData, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: fmt.Sprintf("追踪帖子成功，但序列化失败: %v", err),
+			}},
+			IsError: true,
+		}
+	}
+
+	return &MCPToolResult{
+		Content: []MCPContent{{
+			Type: "text",
+			Text: string(jsonData),
+		}},
+	}
+}
+
+// handleGetPostAnalytics 获取用户帖子分析
+func (s *AppServer) handleGetPostAnalytics(ctx context.Context) *MCPToolResult {
+	logrus.Info("MCP: 获取帖子分析")
+
+	result, err := s.xiaohongshuService.GetPostAnalytics(ctx)
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: "获取帖子分析失败: " + err.Error(),
+			}},
+			IsError: true,
+		}
+	}
+
+	// 格式化输出
+	jsonData, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: fmt.Sprintf("获取帖子分析成功，但序列化失败: %v", err),
+			}},
+			IsError: true,
+		}
+	}
+
+	return &MCPToolResult{
+		Content: []MCPContent{{
+			Type: "text",
+			Text: string(jsonData),
+		}},
+	}
+}
+
+// handleGetPostHistory 获取单个帖子的历史记录
+func (s *AppServer) handleGetPostHistory(ctx context.Context, args map[string]any) *MCPToolResult {
+	logrus.Info("MCP: 获取帖子历史记录")
+
+	// 解析参数
+	noteID, ok := args["note_id"].(string)
+	if !ok || noteID == "" {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: "获取帖子历史失败: 缺少 note_id 参数",
+			}},
+			IsError: true,
+		}
+	}
+
+	result, err := s.xiaohongshuService.GetPostHistory(ctx, noteID)
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: "获取帖子历史失败: " + err.Error(),
+			}},
+			IsError: true,
+		}
+	}
+
+	// 格式化输出
+	jsonData, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: fmt.Sprintf("获取帖子历史成功，但序列化失败: %v", err),
+			}},
+			IsError: true,
+		}
+	}
+
+	return &MCPToolResult{
+		Content: []MCPContent{{
+			Type: "text",
+			Text: string(jsonData),
+		}},
+	}
+}
+
+// handleListUsers 列出所有已登录用户
+func (s *AppServer) handleListUsers(ctx context.Context) *MCPToolResult {
+	logrus.Info("MCP: 列出已登录用户")
+
+	result, err := s.xiaohongshuService.ListUsers(ctx)
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: "列出用户失败: " + err.Error(),
+			}},
+			IsError: true,
+		}
+	}
+
+	// 格式化输出
+	jsonData, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: fmt.Sprintf("列出用户成功，但序列化失败: %v", err),
+			}},
+			IsError: true,
+		}
+	}
+
+	return &MCPToolResult{
+		Content: []MCPContent{{
+			Type: "text",
+			Text: string(jsonData),
+		}},
+	}
+}
+
+// handleSwitchUser 切换当前用户
+func (s *AppServer) handleSwitchUser(ctx context.Context, args map[string]any) *MCPToolResult {
+	logrus.Info("MCP: 切换用户")
+
+	// 解析参数
+	userID, ok := args["user_id"].(string)
+	if !ok || userID == "" {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: "切换用户失败: 缺少 user_id 参数",
+			}},
+			IsError: true,
+		}
+	}
+
+	result, err := s.xiaohongshuService.SwitchUser(ctx, userID)
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: "切换用户失败: " + err.Error(),
+			}},
+			IsError: true,
+		}
+	}
+
+	// 格式化输出
+	jsonData, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return &MCPToolResult{
+			Content: []MCPContent{{
+				Type: "text",
+				Text: fmt.Sprintf("切换用户结果，但序列化失败: %v", err),
+			}},
+			IsError: true,
+		}
+	}
+
+	return &MCPToolResult{
+		Content: []MCPContent{{
+			Type: "text",
+			Text: string(jsonData),
+		}},
+	}
+}

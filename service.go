@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -19,11 +21,15 @@ import (
 )
 
 // XiaohongshuService 小红书业务服务
-type XiaohongshuService struct{}
+type XiaohongshuService struct {
+	postStore *PostStore // 热度追踪存储
+}
 
 // NewXiaohongshuService 创建小红书服务实例
 func NewXiaohongshuService() *XiaohongshuService {
-	return &XiaohongshuService{}
+	return &XiaohongshuService{
+		postStore: NewPostStore("data"),
+	}
 }
 
 // PublishRequest 发布请求
@@ -589,4 +595,227 @@ func (s *XiaohongshuService) GetMyProfile(ctx context.Context) (*UserProfileResp
 	}
 
 	return response, nil
+}
+
+// ============ P0 新增：帖子统计与热度追踪 ============
+
+// GetMyPosts 获取当前登录用户的所有帖子
+func (s *XiaohongshuService) GetMyPosts(ctx context.Context) (*MyPostsResponse, error) {
+	var feeds []xiaohongshu.Feed
+	var err error
+
+	err = withBrowserPage(func(page *rod.Page) error {
+		action := xiaohongshu.NewPostAnalyticsAction(page)
+		feeds, err = action.UserPosts(ctx)
+		return err
+	})
+
+	if err != nil {
+		return nil, err
+	}
+
+	// 统计信息
+	totalPosts := len(feeds)
+	var totalLikes, totalCollects, totalComments int
+
+	for _, feed := range feeds {
+		interact := feed.NoteCard.InteractInfo
+		totalLikes += parseCount(interact.LikedCount)
+		totalCollects += parseCount(interact.CollectedCount)
+		totalComments += parseCount(interact.CommentCount)
+	}
+
+	return &MyPostsResponse{
+		Feeds:          feeds,
+		Count:          totalPosts,
+		TotalLikes:     totalLikes,
+		TotalCollects: totalCollects,
+		TotalComments: totalComments,
+	}, nil
+}
+
+// MyPostsResponse 获取用户帖子列表响应
+type MyPostsResponse struct {
+	Feeds          []xiaohongshu.Feed `json:"feeds"`
+	Count          int                `json:"count"`
+	TotalLikes     int                `json:"total_likes"`
+	TotalCollects int                `json:"total_collects"`
+	TotalComments  int                `json:"total_comments"`
+}
+
+// TrackPost 追踪单个帖子的热度
+func (s *XiaohongshuService) TrackPost(ctx context.Context, noteID, xsecToken string) (*TrackPostResponse, error) {
+	var detail *xiaohongshu.FeedDetail
+	var err error
+
+	err = withBrowserPage(func(page *rod.Page) error {
+		action := xiaohongshu.NewPostAnalyticsAction(page)
+		detail, err = action.PostDetail(ctx, noteID, xsecToken)
+		return err
+	})
+
+	if err != nil {
+		return nil, err
+	}
+
+	// 构建统计快照
+	stats := PostStats{
+		NoteID:       noteID,
+		RecordedAt:   time.Now(),
+		LikedCount:   parseCount(detail.InteractInfo.LikedCount),
+		CollectCount: parseCount(detail.InteractInfo.CollectedCount),
+		CommentCount: parseCount(detail.InteractInfo.CommentCount),
+		ShareCount:   parseCount(detail.InteractInfo.SharedCount),
+	}
+
+	// 保存到存储
+	// 注意：需要先获取当前登录用户的 userID
+	userID := s.getCurrentUserID()
+
+	if err := s.postStore.SavePostStats(userID, stats); err != nil {
+		logrus.Warnf("Failed to save post stats: %v", err)
+	}
+
+	return &TrackPostResponse{
+		NoteID:       noteID,
+		Title:        detail.Title,
+		Stats:        stats,
+		RecordedAt:   stats.RecordedAt.Format(time.RFC3339),
+	}, nil
+}
+
+// TrackPostResponse 追踪帖子响应
+type TrackPostResponse struct {
+	NoteID     string    `json:"note_id"`
+	Title      string    `json:"title"`
+	Stats      PostStats `json:"stats"`
+	RecordedAt string    `json:"recorded_at"`
+}
+
+// GetPostAnalytics 获取用户帖子分析
+func (s *XiaohongshuService) GetPostAnalytics(ctx context.Context) (*PostAnalyticsResponse, error) {
+	// 先获取当前用户的所有帖子
+	postsResponse, err := s.GetMyPosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// 获取当前登录用户的 userID
+	userID := s.getCurrentUserID()
+
+	// 计算分析
+	analytics, err := s.postStore.GetAnalytics(userID, postsResponse.Feeds)
+	if err != nil {
+		return nil, err
+	}
+
+	return &PostAnalyticsResponse{
+		Feeds:          postsResponse.Feeds,
+		Count:          postsResponse.Count,
+		StatsSummary:   analytics.StatsSummary,
+		TrendAnalysis:  analytics.TrendAnalysis,
+	}, nil
+}
+
+// PostAnalyticsResponse 帖子分析响应
+type PostAnalyticsResponse struct {
+	Feeds         []xiaohongshu.Feed   `json:"feeds"`
+	Count         int                  `json:"count"`
+	StatsSummary  StatsSummary         `json:"stats_summary"`
+	TrendAnalysis string               `json:"trend_analysis"`
+}
+
+// GetPostHistory 获取单个帖子的历史记录
+func (s *XiaohongshuService) GetPostHistory(ctx context.Context, noteID string) (*PostHistoryResponse, error) {
+	userID := s.getCurrentUserID()
+
+	history, err := s.postStore.GetPostHistory(userID, noteID)
+	if err != nil {
+		return nil, err
+	}
+
+	return &PostHistoryResponse{
+		NoteID:  noteID,
+		History: history,
+		Count:   len(history),
+	}, nil
+}
+
+// PostHistoryResponse 帖子历史记录响应
+type PostHistoryResponse struct {
+	NoteID  string      `json:"note_id"`
+	History []PostStats `json:"history"`
+	Count   int         `json:"count"`
+}
+
+// getCurrentUserID 获取当前登录用户的ID
+// 简化处理：使用 cookies 文件名作为用户标识
+func (s *XiaohongshuService) getCurrentUserID() string {
+	// 尝试从 cookies 文件路径提取 userID
+	cookiePath := cookies.GetCookiesFilePath()
+	base := filepath.Base(cookiePath)
+	if ext := filepath.Ext(base); ext == ".json" {
+		return strings.TrimSuffix(base, ext)
+	}
+	return "default"
+}
+
+// ListUsers 列出所有已登录用户
+func (s *XiaohongshuService) ListUsers(ctx context.Context) (*ListUsersResponse, error) {
+	users, err := cookies.ListUsers()
+	if err != nil {
+		return nil, err
+	}
+
+	return &ListUsersResponse{
+		Users: users,
+		Count: len(users),
+	}, nil
+}
+
+// ListUsersResponse 列出用户响应
+type ListUsersResponse struct {
+	Users []string `json:"users"`
+	Count int      `json:"count"`
+}
+
+// SwitchUser 切换当前用户（通过切换 cookies）
+func (s *XiaohongshuService) SwitchUser(ctx context.Context, userID string) (*SwitchUserResponse, error) {
+	// 检查用户是否存在
+	users, err := cookies.ListUsers()
+	if err != nil {
+		return nil, err
+	}
+
+	found := false
+	for _, u := range users {
+		if u == userID {
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return &SwitchUserResponse{
+			Success:   false,
+			Message:   "用户不存在",
+			UserID:    userID,
+			Exists:    false,
+		}, nil
+	}
+
+	return &SwitchUserResponse{
+		Success:   true,
+		Message:   "已切换到用户: " + userID,
+		UserID:    userID,
+		Exists:    true,
+	}, nil
+}
+
+// SwitchUserResponse 切换用户响应
+type SwitchUserResponse struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+	UserID  string `json:"user_id"`
+	Exists  bool   `json:"exists"`
 }

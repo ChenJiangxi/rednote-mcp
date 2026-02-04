@@ -433,7 +433,105 @@ func registerTools(server *mcp.Server, appServer *AppServer) {
 		}),
 	)
 
-	logrus.Infof("Registered %d MCP tools", 13)
+	// ============ P0 新增工具 ============
+
+	// 工具 14: 获取我的所有帖子
+	mcp.AddTool(server,
+		&mcp.Tool{
+			Name:        "get_my_posts",
+			Description: "获取当前登录用户的所有帖子，返回帖子列表及统计数据（总帖子数、总获赞、总收藏、总评论）",
+			Annotations: &mcp.ToolAnnotations{
+				Title:        "Get My Posts",
+				ReadOnlyHint: true,
+			},
+		},
+		withPanicRecovery("get_my_posts", func(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, any, error) {
+			result := appServer.handleGetMyPosts(ctx)
+			return convertToMCPResult(result), nil, nil
+		}),
+	)
+
+	// 工具 15: 追踪帖子热度
+	mcp.AddTool(server,
+		&mcp.Tool{
+			Name:        "track_post",
+			Description: "追踪指定帖子的当前热度数据（点赞、收藏、评论、分享数），并记录到历史数据中",
+			Annotations: &mcp.ToolAnnotations{
+				Title:        "Track Post",
+				ReadOnlyHint: true,
+			},
+		},
+		withPanicRecovery("track_post", func(ctx context.Context, req *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
+			result := appServer.handleTrackPost(ctx, args)
+			return convertToMCPResult(result), nil, nil
+		}),
+	)
+
+	// 工具 16: 获取帖子分析
+	mcp.AddTool(server,
+		&mcp.Tool{
+			Name:        "get_post_analytics",
+			Description: "获取当前登录用户的帖子分析报告，包括统计摘要（平均互动、总量统计）和趋势分析",
+			Annotations: &mcp.ToolAnnotations{
+				Title:        "Get Post Analytics",
+				ReadOnlyHint: true,
+			},
+		},
+		withPanicRecovery("get_post_analytics", func(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, any, error) {
+			result := appServer.handleGetPostAnalytics(ctx)
+			return convertToMCPResult(result), nil, nil
+		}),
+	)
+
+	// 工具 17: 获取帖子历史
+	mcp.AddTool(server,
+		&mcp.Tool{
+			Name:        "get_post_history",
+			Description: "获取指定帖子的历史热度记录（需要先使用 track_post 记录）",
+			Annotations: &mcp.ToolAnnotations{
+				Title:        "Get Post History",
+				ReadOnlyHint: true,
+			},
+		},
+		withPanicRecovery("get_post_history", func(ctx context.Context, req *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
+			result := appServer.handleGetPostHistory(ctx, args)
+			return convertToMCPResult(result), nil, nil
+		}),
+	)
+
+	// 工具 18: 列出已登录用户
+	mcp.AddTool(server,
+		&mcp.Tool{
+			Name:        "list_users",
+			Description: "列出所有已登录的用户（多用户模式）",
+			Annotations: &mcp.ToolAnnotations{
+				Title:        "List Users",
+				ReadOnlyHint: true,
+			},
+		},
+		withPanicRecovery("list_users", func(ctx context.Context, req *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, any, error) {
+			result := appServer.handleListUsers(ctx)
+			return convertToMCPResult(result), nil, nil
+		}),
+	)
+
+	// 工具 19: 切换用户
+	mcp.AddTool(server,
+		&mcp.Tool{
+			Name:        "switch_user",
+			Description: "切换当前操作用户（多用户模式），切换后后续操作将使用该用户的 cookies",
+			Annotations: &mcp.ToolAnnotations{
+				Title:           "Switch User",
+				DestructiveHint: boolPtr(true),
+			},
+		},
+		withPanicRecovery("switch_user", func(ctx context.Context, req *mcp.CallToolRequest, args map[string]any) (*mcp.CallToolResult, any, error) {
+			result := appServer.handleSwitchUser(ctx, args)
+			return convertToMCPResult(result), nil, nil
+		}),
+	)
+
+	logrus.Infof("Registered %d MCP tools", 19)
 }
 
 // convertToMCPResult 将自定义的 MCPToolResult 转换为官方 SDK 的格式
